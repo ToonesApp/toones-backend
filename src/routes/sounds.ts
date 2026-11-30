@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { FollowModel } from "../models/Follow.js";
 import { LikeModel } from "../models/Like.js";
 import { ListenModel } from "../models/Listen.js";
-import { SoundModel, soundCategories, type SoundCategory } from "../models/Sound.js";
+import { SoundModel, type SoundCategory } from "../models/Sound.js";
 import { UserModel } from "../models/User.js";
 
 const router = Router();
@@ -77,10 +77,6 @@ function isDuplicateKeyError(error: unknown): boolean {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-function isCategory(value: string): value is SoundCategory {
-  return (soundCategories as readonly string[]).includes(value);
 }
 
 /** Absolute URL of this API as the client reached it (honors `trust proxy` on Render). */
@@ -182,7 +178,7 @@ router.post("/", requireAuth, async (req, res) => {
   const title = text(body.title);
   const description = text(body.description);
   const placeName = text(body.placeName);
-  const category = text(body.category).toLowerCase();
+  const category = text(body.category);
   const lon = Number(body.lon);
   const lat = Number(body.lat);
   const durationSec = Math.round(Number(body.durationSec));
@@ -214,8 +210,8 @@ router.post("/", requireAuth, async (req, res) => {
     return;
   }
 
-  if (!isCategory(category)) {
-    res.status(400).json({ error: `Category must be one of: ${soundCategories.join(", ")}.` });
+  if (category.length < 1 || category.length > 80) {
+    res.status(400).json({ error: "A category is required." });
     return;
   }
 
@@ -281,10 +277,9 @@ router.get("/", requireAuth, async (req, res) => {
   const filter: Record<string, unknown> = {};
 
   const categories = text(req.query.category)
-    .toLowerCase()
     .split(",")
     .map((value) => value.trim())
-    .filter(isCategory);
+    .filter(Boolean);
 
   if (categories.length > 0) {
     filter.category = { $in: categories };
