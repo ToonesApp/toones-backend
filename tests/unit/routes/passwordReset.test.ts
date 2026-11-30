@@ -5,7 +5,9 @@ import bcrypt from "bcrypt";
 import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../src/config/env.js", () => ({ env: { appUrl: "https://app.toones.test" } }));
+vi.mock("../../../src/config/env.js", () => ({
+  env: { appUrl: "https://app.toones.test", isProduction: false, smtp: { host: "smtp.test" } }
+}));
 vi.mock("../../../src/db/connect.js", () => ({ isMongoConnected: vi.fn(() => true) }));
 vi.mock("../../../src/middleware/rateLimit.js", () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
@@ -21,6 +23,7 @@ vi.mock("../../../src/models/PasswordReset.js", () => ({
   PasswordResetModel: { findOne: vi.fn(), create: vi.fn(), deleteMany: vi.fn(), findOneAndDelete: vi.fn() }
 }));
 
+const { env } = await import("../../../src/config/env.js");
 const { UserModel } = await import("../../../src/models/User.js");
 const { PasswordResetModel } = await import("../../../src/models/PasswordReset.js");
 const { sendEmail } = await import("../../../src/lib/mailer.js");
@@ -57,6 +60,8 @@ afterAll(() => new Promise((resolve) => server.close(resolve)));
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(isMongoConnected).mockReturnValue(true);
+  env.isProduction = false;
+  env.smtp.host = "smtp.test";
   resets.findOne.mockResolvedValue(null as never);
   resets.deleteMany.mockResolvedValue({} as never);
   resets.create.mockResolvedValue({} as never);
@@ -66,6 +71,15 @@ describe("POST /auth/forgot-password", () => {
   it("rejects a malformed email", async () => {
     const res = await post("/forgot-password", { email: "nope" });
     expect(res.status).toBe(400);
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 in production when SMTP is not configured", async () => {
+    env.isProduction = true;
+    env.smtp.host = "";
+    const res = await post("/forgot-password", { email: "maya@example.com" });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/not configured/i);
     expect(mail).not.toHaveBeenCalled();
   });
 
