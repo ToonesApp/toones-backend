@@ -2,9 +2,7 @@ import mongoose, { type HydratedDocument, type Model, type Types } from "mongoos
 
 const { Schema, model, models } = mongoose;
 
-export const soundCategories = ["nature", "language", "culture", "music", "city"] as const;
-
-export type SoundCategory = (typeof soundCategories)[number];
+export type SoundCategory = string;
 
 export interface GeoPoint {
   type: "Point";
@@ -121,8 +119,9 @@ const soundSchema = new Schema<Sound>(
     },
     category: {
       type: String,
-      enum: soundCategories,
-      required: true
+      required: true,
+      trim: true,
+      maxlength: 80
     },
     tags: {
       type: [String],

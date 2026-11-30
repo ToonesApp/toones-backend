@@ -29,11 +29,13 @@ describe("Sound model", () => {
     }
   });
 
-  it("[UPL-01] should reject a clip shorter than 1 s, longer than 60 s, or with an unknown category", () => {
+  it("[UPL-01] should reject a clip shorter than 1 s, longer than 60 s, or without a category", () => {
     expect(soundErrors({ durationSec: 0 })).toContain("durationSec");
     expect(soundErrors({ durationSec: 61 })).toContain("durationSec");
-    expect(soundErrors({ category: "sports" })).toContain("category");
+    expect(soundErrors({ category: "" })).toContain("category");
+    expect(soundErrors({ category: "x".repeat(81) })).toContain("category");
 
+    expect(soundErrors({ category: "Bird vocalization" })).toEqual([]);
     expect(soundErrors({ durationSec: 1 })).toEqual([]);
     expect(soundErrors({ durationSec: 60 })).toEqual([]);
   });
