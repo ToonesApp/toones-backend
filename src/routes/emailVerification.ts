@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import { env } from "../config/env.js";
 import { isMongoConnected } from "../db/connect.js";
 import { hashToken, issueVerificationEmail } from "../lib/emailVerification.js";
 import { resendVerificationLimiter, verifyEmailLimiter } from "../middleware/rateLimit.js";
@@ -73,6 +74,11 @@ router.post("/resend-verification", requireAuth, resendVerificationLimiter, asyn
 
     if (user.emailVerified) {
       res.status(200).json({ message: "Your email is already verified.", emailVerified: true });
+      return;
+    }
+
+    if (env.isProduction && !env.smtp.host) {
+      res.status(503).json({ error: "Verification email is not configured on this server yet." });
       return;
     }
 

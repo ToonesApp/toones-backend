@@ -5,7 +5,9 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../src/config/env.js", () => ({ env: { jwtSecret: "test-secret", appUrl: "https://app.toones.test" } }));
+vi.mock("../../../src/config/env.js", () => ({
+  env: { jwtSecret: "test-secret", appUrl: "https://app.toones.test", isProduction: false, smtp: { host: "smtp.test" } }
+}));
 vi.mock("../../../src/db/connect.js", () => ({ isMongoConnected: vi.fn(() => true) }));
 vi.mock("../../../src/middleware/rateLimit.js", () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();

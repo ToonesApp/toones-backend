@@ -70,6 +70,12 @@ router.post("/forgot-password", forgotPasswordLimiter, (req, res) => {
     return;
   }
 
+  // Don't pretend a link was emailed when production has no SMTP — that was the "nothing arrives" bug.
+  if (env.isProduction && !env.smtp.host) {
+    res.status(503).json({ error: "Password reset email is not configured on this server yet." });
+    return;
+  }
+
   res.status(200).json(FORGOT_RESPONSE);
 
   // Done after replying so response time doesn't reveal whether the account exists.

@@ -42,12 +42,28 @@ Create a local `.env` file when running the API. Production on Render is driven 
 
 `GET /health` reports `{ auth: { google, smtp, appUrl } }` (booleans / public URL only) so you can confirm the live API picked up Google and SMTP after a deploy.
 
+### Where auth data lives
+
+| What | Where | How |
+| --- | --- | --- |
+| Accounts | MongoDB `users` | email/username, bcrypt `passwordHash`, optional `googleId`, `emailVerified` |
+| Session | Browser `localStorage` (`toones-token`) + JWT | signed with `JWT_SECRET`, checked by `requireAuth` / `sessionRevocation` |
+| Password reset | MongoDB `passwordresets` | only a SHA-256 of the one-time token; emailed via **nodemailer → SMTP** |
+| Email verify | MongoDB `emailverifications` | same pattern; link emailed via SMTP |
+| Google sign-in | Google Identity Services (frontend) + `google-auth-library` (backend) | ID token verified against `GOOGLE_CLIENT_ID` |
+
+`GET /health` reports `{ auth: { google, smtp, appUrl } }` (booleans / public URL only).
+
 ### Production checklist (Render + Vercel)
 
-1. **Render** (`toones-api`): set dashboard secrets `MONGODB_URI`, `JWT_SECRET`, and the SMTP quartet (`SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM`). `GOOGLE_CLIENT_ID`, `APP_URL`, and `CORS_ORIGIN` are listed in `render.yaml`.
+1. **Render** (`toones-api`): set dashboard secrets `MONGODB_URI`, `JWT_SECRET`, and the SMTP quartet (`SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM`). Example with [Resend](https://resend.com): `SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`, `SMTP_PASS=<api key>`, `MAIL_FROM=Toones <onboarding@resend.dev>` (or your verified domain). `GOOGLE_CLIENT_ID`, `APP_URL`, and `CORS_ORIGIN` are listed in `render.yaml`.
 2. **Vercel** (frontend): production builds read `toones-app/.env.production` (`VITE_API_URL`, `VITE_GOOGLE_CLIENT_ID`). Override in the Vercel project env if needed.
-3. **Google Cloud** OAuth client: add `https://toones.vercel.app` under Authorized JavaScript origins (and `http://localhost:5173` for local).
-4. After deploy, check `https://toones-api.onrender.com/health` — `auth.google` and `auth.smtp` should both be `true` before reset/verify mail will arrive.
+3. **Google Cloud** → [Auth clients](https://console.cloud.google.com/auth/clients) → your Web client (`482408324294-…apps.googleusercontent.com`) → **Authorized JavaScript origins** must include exactly:
+   - `https://toones.vercel.app`
+   - `http://localhost:5173`
+   - `http://localhost`  
+   No path, no trailing slash. This is what fixes `Error 400: origin_mismatch`.
+4. After deploy, check `https://toones-api.onrender.com/health` — `auth.google` and `auth.smtp` should both be `true` before reset/verify mail will arrive. Forgot-password returns **503** (not a fake “sent”) when SMTP is missing in production.
 
 ## Auth API
 
