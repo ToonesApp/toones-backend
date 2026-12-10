@@ -11,7 +11,7 @@ vi.mock("../../../src/db/connect.js", () => ({ isMongoConnected: () => true }));
 // Rate limits have their own tests (RATE-*); here they would block the repeated validation requests.
 vi.mock("../../../src/middleware/rateLimit.js", () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
-  return { loginLimiter: pass, registerLimiter: pass, googleLimiter: pass, deleteAccountLimiter: pass };
+  return { loginLimiter: pass, registerLimiter: pass, googleLimiter: pass, usernameCheckLimiter: pass, deleteAccountLimiter: pass };
 });
 vi.mock("../../../src/lib/emailVerification.js", () => ({ issueVerificationEmail: vi.fn(async () => true) }));
 vi.mock("../../../src/models/User.js", () => ({
@@ -50,6 +50,11 @@ async function post(path: string, body: unknown) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+}
+
+async function get(path: string) {
+  const res = await fetch(`${baseUrl}/auth${path}`);
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 
@@ -139,6 +144,42 @@ describe("POST /auth/register", () => {
 
     expect(status).toBe(409);
     expect(users.create).not.toHaveBeenCalled();
+  });
+
+  it("[AUTH-17] should reject the signup with 409 when the username is reserved", async () => {
+    const { status } = await post("/register", { ...validSignup, username: "admin" });
+
+    expect(status).toBe(409);
+    expect(users.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /auth/username-available", () => {
+  it("[AUTH-14] should report a free handle as available", async () => {
+    users.exists.mockResolvedValue(null as never);
+
+    const { status, body } = await get("/username-available?username=maya");
+
+    expect(status).toBe(200);
+    expect(body).toEqual({ available: true });
+  });
+
+  it("[AUTH-15] should report a handle already in use as taken", async () => {
+    users.exists.mockResolvedValue({ _id: "other" } as never);
+
+    const { status, body } = await get("/username-available?username=maya");
+
+    expect(status).toBe(200);
+    expect(body).toEqual({ available: false, reason: "taken" });
+  });
+
+  it("[AUTH-16] should reject a malformed or reserved handle without querying the database", async () => {
+    const invalid = await get("/username-available?username=ab");
+    const reserved = await get("/username-available?username=admin");
+
+    expect(invalid.body).toEqual({ available: false, reason: "invalid" });
+    expect(reserved.body).toEqual({ available: false, reason: "reserved" });
+    expect(users.exists).not.toHaveBeenCalled();
   });
 });
 

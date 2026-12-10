@@ -10,7 +10,8 @@ import { issueVerificationEmail } from "../lib/emailVerification.js";
 import { MAX_BIO_LENGTH, parseBio } from "../lib/bio.js";
 import { firstLockedPart, parseLook, plainLook } from "../lib/look.js";
 import { removeSounds } from "../lib/removeSounds.js";
-import { deleteAccountLimiter, googleLimiter, loginLimiter, registerLimiter } from "../middleware/rateLimit.js";
+import { deleteAccountLimiter, googleLimiter, loginLimiter, registerLimiter, usernameCheckLimiter } from "../middleware/rateLimit.js";
+import { usernameIssue } from "../lib/username.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { CommentModel } from "../models/Comment.js";
 import { EmailVerificationModel } from "../models/EmailVerification.js";
@@ -150,9 +151,16 @@ router.post("/register", registerLimiter, async (req, res) => {
     return;
   }
 
-  if (!usernameWasGenerated && !/^[a-z0-9_]{3,24}$/.test(normalizedUsername)) {
-    res.status(400).json({ error: "Username must be 3-24 characters using letters, numbers, or underscores." });
-    return;
+  if (!usernameWasGenerated) {
+    const issue = usernameIssue(normalizedUsername);
+    if (issue === "invalid") {
+      res.status(400).json({ error: "Username must be 3-24 characters using letters, numbers, or underscores." });
+      return;
+    }
+    if (issue === "reserved") {
+      res.status(409).json({ error: "That username isn't available." });
+      return;
+    }
   }
 
   if (cleanedDisplayName.length < 1 || cleanedDisplayName.length > 60) {
@@ -208,6 +216,24 @@ router.post("/register", registerLimiter, async (req, res) => {
 
     res.status(500).json({ error: "Could not register user." });
   }
+});
+
+/** Live check for the sign-up handle step: is this username free to claim? Public, read-only. */
+router.get("/username-available", usernameCheckLimiter, async (req, res) => {
+  if (!ensureMongo(res)) {
+    return;
+  }
+
+  const username = normalizeUsername(req.query.username);
+  const issue = usernameIssue(username);
+
+  if (issue) {
+    res.json({ available: false, reason: issue });
+    return;
+  }
+
+  const taken = await UserModel.exists({ username });
+  res.json({ available: !taken, ...(taken ? { reason: "taken" } : {}) });
 });
 
 router.post("/login", loginLimiter, async (req, res) => {
