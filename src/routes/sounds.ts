@@ -576,12 +576,26 @@ router.post("/:id/listen", requireAuth, async (req, res) => {
   const userId = new mongoose.Types.ObjectId(req.auth?.userId);
 
   try {
-    const sound = await SoundModel.findOneAndUpdate({ _id: soundId }, { $inc: { playCount: 1 } }, { new: true });
+    const sound = await SoundModel.findById(soundId);
 
     if (!sound) {
       res.status(404).json({ error: "Sound not found." });
       return;
     }
+
+    // Listening to your own drop never earns XP or bumps the play count.
+    if (sound.userId.equals(userId)) {
+      const self = await UserModel.findById(userId);
+      res.status(200).json({
+        firstListen: false,
+        playCount: sound.playCount,
+        xp: self?.xp ?? 0,
+        level: self?.level ?? 1
+      });
+      return;
+    }
+
+    const bumped = await SoundModel.findByIdAndUpdate(soundId, { $inc: { playCount: 1 } }, { new: true });
 
     let firstListen = true;
 
@@ -601,7 +615,7 @@ router.post("/:id/listen", requireAuth, async (req, res) => {
 
     res.status(200).json({
       firstListen,
-      playCount: sound.playCount,
+      playCount: bumped?.playCount ?? sound.playCount,
       xp: user?.xp ?? 0,
       level: user?.level ?? 1
     });

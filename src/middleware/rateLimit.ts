@@ -22,6 +22,9 @@ export const registerLimiter = limiter(60 * MINUTE, 5, "Too many sign-ups from t
 
 export const googleLimiter = limiter(15 * MINUTE, 20, "Too many Google sign-in attempts. Try again in 15 minutes.");
 
+/** Availability checks fire as the user types a handle, so this is generous; the query is read-only. */
+export const usernameCheckLimiter = limiter(15 * MINUTE, 120, "Too many username checks. Try again in a few minutes.");
+
 /** Counts every request: each one can trigger an email. Per-account throttling happens in the route too. */
 export const forgotPasswordLimiter = limiter(60 * MINUTE, 5, "Too many reset requests. Try again in an hour.");
 
