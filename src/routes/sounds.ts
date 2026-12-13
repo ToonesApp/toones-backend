@@ -10,6 +10,7 @@ import { removeSounds } from "../lib/removeSounds.js";
 import { XP_PER_DROP, XP_PER_LISTEN, levelFromXp } from "../lib/xp.js";
 import { deleteSoundLimiter, likeLimiter, likersLimiter } from "../middleware/rateLimit.js";
 import { signMediaPath, requireSignedMedia } from "../middleware/mediaUrl.js";
+import { notify } from "../lib/notify.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { FollowModel } from "../models/Follow.js";
 import { LikeModel } from "../models/Like.js";
@@ -34,6 +35,8 @@ const maxFeedLimit = 200;
 const defaultLikersLimit = 50;
 const maxLikersLimit = 100;
 const maxTags = 8;
+/** How many followers hear about a new drop; a cap so one drop never fans out to thousands of writes. */
+const FOLLOWER_NOTIFY_LIMIT = 500;
 
 type SoundLean = {
   _id: mongoose.Types.ObjectId;
@@ -249,6 +252,12 @@ router.post("/", requireAuth, async (req, res) => {
 
     const user = await UserModel.findByIdAndUpdate(userId, { $inc: { xp: XP_PER_DROP } }, { new: true });
     const authors = await authorsById([userId]);
+
+    // Tell the people who follow you
+    void Promise.resolve()
+      .then(() => FollowModel.find({ followingId: userId }, "followerId").limit(FOLLOWER_NOTIFY_LIMIT).lean())
+      .then((rows) => notify(rows.map((f) => ({ userId: f.followerId, actorId: userId, type: "drop" as const, soundId, dedupeKey: `drop:${soundId}` }))))
+      .catch(() => undefined);
 
     res.status(201).json({
       sound: publicSound(req, sound.toObject() as unknown as SoundLean, authors.get(userId.toString()), false, false),
@@ -609,6 +618,10 @@ router.post("/:id/listen", requireAuth, async (req, res) => {
       firstListen = false;
     }
 
+    if (firstListen) {
+      notify({ userId: sound.userId, actorId: userId, type: "listen", soundId, dedupeKey: `listen:${soundId}:${userId}` });
+    }
+
     const user = firstListen
       ? await UserModel.findByIdAndUpdate(userId, { $inc: { xp: XP_PER_LISTEN } }, { new: true })
       : await UserModel.findById(userId);
@@ -639,7 +652,7 @@ router.put("/:id/like", likeLimiter, requireAuth, async (req, res) => {
   const userId = new mongoose.Types.ObjectId(req.auth?.userId);
 
   try {
-    const sound = await SoundModel.findById(soundId, "likeCount").lean();
+    const sound = await SoundModel.findById(soundId, "likeCount userId").lean();
 
     if (!sound) {
       res.status(404).json({ error: "Sound not found." });
@@ -652,6 +665,7 @@ router.put("/:id/like", likeLimiter, requireAuth, async (req, res) => {
       await LikeModel.create({ userId, soundId });
       const updated = await SoundModel.findByIdAndUpdate(soundId, { $inc: { likeCount: 1 } }, { new: true, projection: "likeCount" }).lean();
       likeCount = updated?.likeCount ?? likeCount + 1;
+      notify({ userId: sound.userId, actorId: userId, type: "like", soundId, dedupeKey: `like:${soundId}:${userId}` });
     } catch (error) {
       if (!isDuplicateKeyError(error)) {
         throw error;
