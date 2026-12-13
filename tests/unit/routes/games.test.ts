@@ -12,17 +12,22 @@ vi.mock("../../../src/models/GameScore.js", async (original) => ({
   ...(await original<object>()),
   GameScoreModel: { create: vi.fn(), aggregate: vi.fn(), countDocuments: vi.fn(), distinct: vi.fn() }
 }));
-vi.mock("../../../src/models/User.js", () => ({ UserModel: { find: vi.fn(), findById: vi.fn(), findByIdAndUpdate: vi.fn() } }));
-vi.mock("../../../src/models/Follow.js", () => ({ FollowModel: { find: vi.fn() } }));
+vi.mock("../../../src/models/User.js", () => ({ UserModel: { find: vi.fn(), findOne: vi.fn(), findById: vi.fn(), findByIdAndUpdate: vi.fn() } }));
+vi.mock("../../../src/models/Follow.js", () => ({ FollowModel: { find: vi.fn(), exists: vi.fn() } }));
+vi.mock("../../../src/models/GameChallenge.js", () => ({
+  GameChallengeModel: { create: vi.fn(), countDocuments: vi.fn(), find: vi.fn(), findOneAndUpdate: vi.fn() }
+}));
 
 const { GameScoreModel } = await import("../../../src/models/GameScore.js");
 const { UserModel } = await import("../../../src/models/User.js");
 const { FollowModel } = await import("../../../src/models/Follow.js");
+const { GameChallengeModel } = await import("../../../src/models/GameChallenge.js");
 const { default: gamesRouter, utcDay, streakFrom } = await import("../../../src/routes/games.js");
 
 const scores = vi.mocked(GameScoreModel);
 const users = vi.mocked(UserModel);
 const follows = vi.mocked(FollowModel);
+const challenges = vi.mocked(GameChallengeModel);
 
 const { ObjectId } = mongoose.Types;
 const userId = new ObjectId();
@@ -182,5 +187,79 @@ describe("GET /games/:game/leaderboard", () => {
 
   it("404s for an unknown game", async () => {
     expect((await call("GET", "/chess/leaderboard", undefined, false)).status).toBe(404);
+  });
+});
+
+describe("challenges", () => {
+  const friendId = new ObjectId();
+  const send = (extra: Record<string, unknown> = {}) =>
+    call("POST", "/challenges", { to: "@Pip", game: "animal", mode: "choice", seed: 123, score: 7, ...extra });
+
+  beforeEach(() => {
+    users.findOne.mockReturnValue({ lean: async () => ({ _id: friendId }) } as never);
+    follows.exists.mockResolvedValue({ _id: friendId } as never);
+    challenges.countDocuments.mockResolvedValue(0);
+    challenges.create.mockResolvedValue({ _id: new ObjectId() } as never);
+  });
+
+  it("sends a challenge to someone you follow", async () => {
+    const res = await send();
+
+    expect(res.status).toBe(201);
+    expect(users.findOne).toHaveBeenCalledWith({ username: "pip" }, "_id");
+    expect(challenges.create).toHaveBeenCalledWith(expect.objectContaining({ fromId: userId.toString(), toId: friendId, seed: 123, fromScore: 7 }));
+  });
+
+  it("refuses strangers, yourself, bad input and floods", async () => {
+    follows.exists.mockResolvedValue(null as never);
+    expect((await send()).status).toBe(403);
+
+    follows.exists.mockResolvedValue({ _id: friendId } as never);
+    users.findOne.mockReturnValue({ lean: async () => ({ _id: userId }) } as never);
+    expect((await send()).status).toBe(404);
+
+    users.findOne.mockReturnValue({ lean: async () => ({ _id: friendId }) } as never);
+    expect((await send({ seed: -1 })).status).toBe(400);
+    expect((await send({ game: "chess" })).status).toBe(400);
+
+    challenges.countDocuments.mockResolvedValue(5);
+    expect((await send()).status).toBe(429);
+    expect((await call("POST", "/challenges", {}, false)).status).toBe(401);
+  });
+
+  it("lists sent and received challenges with the other player", async () => {
+    const row = (from: mongoose.Types.ObjectId, to: mongoose.Types.ObjectId, toScore?: number) => ({
+      _id: new ObjectId(), fromId: from, toId: to, game: "animal", mode: "choice", seed: 1, fromScore: 7, toScore, createdAt: new Date()
+    });
+    challenges.find.mockReturnValue({ sort: () => ({ limit: () => ({ lean: async () => [row(friendId, userId), row(userId, friendId, 9)] }) }) } as never);
+    users.find.mockReturnValue({ lean: async () => [{ _id: friendId, username: "pip", displayName: "Pip" }] } as never);
+
+    const res = await call("GET", "/challenges");
+
+    expect(res.body.challenges).toMatchObject([
+      { direction: "received", status: "open", other: { username: "pip" } },
+      { direction: "sent", status: "done", toScore: 9 }
+    ]);
+  });
+
+  it("records the recipient's score once", async () => {
+    const id = new ObjectId();
+    challenges.findOneAndUpdate.mockReturnValue({
+      lean: async () => ({ _id: id, fromId: friendId, toId: userId, game: "animal", mode: "choice", seed: 1, fromScore: 7, toScore: 9, createdAt: new Date() })
+    } as never);
+    users.find.mockReturnValue({ lean: async () => [] } as never);
+
+    const res = await call("POST", `/challenges/${id}/result`, { score: 9 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.challenge).toMatchObject({ toScore: 9, status: "done" });
+    expect(challenges.findOneAndUpdate).toHaveBeenCalledWith({ _id: id.toString(), toId: userId.toString(), toScore: { $exists: false } }, expect.anything(), expect.anything());
+  });
+
+  it("404s when the challenge is not open for you", async () => {
+    challenges.findOneAndUpdate.mockReturnValue({ lean: async () => null } as never);
+
+    expect((await call("POST", `/challenges/${new ObjectId()}/result`, { score: 9 })).status).toBe(404);
+    expect((await call("POST", "/challenges/nope/result", { score: 9 })).status).toBe(404);
   });
 });

@@ -3,10 +3,12 @@ import mongoose from "mongoose";
 
 import { isMongoConnected } from "../db/connect.js";
 import { plainLook, type Look } from "../lib/look.js";
+import { notify } from "../lib/notify.js";
 import { PRACTICE_GAMES_PER_DAY, XP_PER_DAILY_GAME, XP_PER_PRACTICE_GAME, levelFromXp } from "../lib/xp.js";
-import { gameScoreLimiter } from "../middleware/rateLimit.js";
+import { challengeLimiter, gameScoreLimiter } from "../middleware/rateLimit.js";
 import { optionalAuth, requireAuth } from "../middleware/requireAuth.js";
 import { FollowModel } from "../models/Follow.js";
+import { GameChallengeModel } from "../models/GameChallenge.js";
 import { GAME_IDS, GAME_MODES, GameScoreModel, type GameId, type GameMode } from "../models/GameScore.js";
 import { UserModel } from "../models/User.js";
 
@@ -154,6 +156,158 @@ router.post("/:game/scores", gameScoreLimiter, requireAuth, async (req, res) => 
 
 type Row = { _id: mongoose.Types.ObjectId; score: number };
 type Player = { _id: mongoose.Types.ObjectId; username: string; displayName: string; look?: Look };
+
+/** Open challenges you have sent one friend and game; stops one person being flooded. */
+const MAX_OPEN_PER_FRIEND = 5;
+const CHALLENGE_LIST_SIZE = 30;
+
+type ChallengeRow = {
+  _id: mongoose.Types.ObjectId;
+  fromId: mongoose.Types.ObjectId;
+  toId: mongoose.Types.ObjectId;
+  game: GameId;
+  mode: GameMode;
+  seed: number;
+  fromScore: number;
+  toScore?: number;
+  createdAt: Date;
+  playedAt?: Date;
+};
+
+function challengeJson(row: ChallengeRow, me: string, people: Map<string, Player>) {
+  const mine = String(row.fromId) === me;
+  const other = people.get(String(mine ? row.toId : row.fromId));
+
+  return {
+    id: String(row._id),
+    direction: mine ? "sent" : "received",
+    game: row.game,
+    mode: row.mode,
+    seed: row.seed,
+    fromScore: row.fromScore,
+    toScore: row.toScore ?? null,
+    status: row.toScore === undefined || row.toScore === null ? "open" : "done",
+    createdAt: row.createdAt.toISOString(),
+    other: other
+      ? { username: other.username, displayName: other.displayName, look: other.look ? plainLook(other.look) : null }
+      : null
+  };
+}
+
+async function peopleById(ids: mongoose.Types.ObjectId[]): Promise<Map<string, Player>> {
+  const users = (await UserModel.find({ _id: { $in: ids } }, "username displayName look").lean()) as unknown as Player[];
+  return new Map(users.map((u) => [String(u._id), u]));
+}
+
+/** Challenge someone you follow to beat your score on the same rounds. */
+router.post("/challenges", challengeLimiter, requireAuth, async (req, res) => {
+  if (!ensureMongo(res)) {
+    return;
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const to = String(body.to ?? "").trim().toLowerCase().replace(/^@/, "");
+  const seed = Number(body.seed);
+  const score = Number(body.score);
+  const me = req.auth!.userId;
+
+  if (!isGame(body.game) || !isMode(body.mode)) {
+    res.status(400).json({ error: "Unknown game or mode." });
+    return;
+  }
+
+  if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !Number.isInteger(score) || score < 0 || score > MAX_GAME_SCORE) {
+    res.status(400).json({ error: "Invalid challenge." });
+    return;
+  }
+
+  try {
+    const target = await UserModel.findOne({ username: to }, "_id").lean();
+
+    if (!target || String(target._id) === me) {
+      res.status(404).json({ error: "You can only challenge someone else." });
+      return;
+    }
+
+    if (!(await FollowModel.exists({ followerId: me, followingId: target._id }))) {
+      res.status(403).json({ error: "Follow them first to challenge them." });
+      return;
+    }
+
+    const open = await GameChallengeModel.countDocuments({ fromId: me, toId: target._id, game: body.game, toScore: { $exists: false } });
+
+    if (open >= MAX_OPEN_PER_FRIEND) {
+      res.status(429).json({ error: "They already have a few open challenges from you." });
+      return;
+    }
+
+    const made = await GameChallengeModel.create({ fromId: me, toId: target._id, game: body.game, mode: body.mode, seed, fromScore: score });
+
+    res.status(201).json({ id: String(made._id) });
+  } catch {
+    res.status(500).json({ error: "Could not send the challenge." });
+  }
+});
+
+/** Challenges you have received and sent, newest first. */
+router.get("/challenges", requireAuth, async (req, res) => {
+  if (!ensureMongo(res)) {
+    return;
+  }
+
+  const me = req.auth!.userId;
+
+  try {
+    const rows = (await GameChallengeModel.find({ $or: [{ toId: me }, { fromId: me }] })
+      .sort({ createdAt: -1 })
+      .limit(CHALLENGE_LIST_SIZE)
+      .lean()) as unknown as ChallengeRow[];
+    const people = await peopleById(rows.flatMap((r) => [r.fromId, r.toId]));
+
+    res.json({ challenges: rows.map((r) => challengeJson(r, me, people)) });
+  } catch {
+    res.status(500).json({ error: "Could not load challenges." });
+  }
+});
+
+/** Record the friend's score on a challenge sent to them. Only the recipient, only once. */
+router.post("/challenges/:id/result", gameScoreLimiter, requireAuth, async (req, res) => {
+  if (!ensureMongo(res)) {
+    return;
+  }
+
+  const id = String(req.params.id);
+  const score = Number((req.body as Record<string, unknown> | undefined)?.score);
+  const me = req.auth!.userId;
+
+  if (!mongoose.isValidObjectId(id)) {
+    res.status(404).json({ error: "No such challenge." });
+    return;
+  }
+
+  if (!Number.isInteger(score) || score < 0 || score > MAX_GAME_SCORE) {
+    res.status(400).json({ error: "Invalid score." });
+    return;
+  }
+
+  try {
+    const row = (await GameChallengeModel.findOneAndUpdate(
+      { _id: id, toId: me, toScore: { $exists: false } },
+      { $set: { toScore: score, playedAt: new Date() } },
+      { new: true }
+    ).lean()) as unknown as ChallengeRow | null;
+
+    if (!row) {
+      res.status(404).json({ error: "That challenge is not open for you." });
+      return;
+    }
+
+    notify({ userId: row.fromId, actorId: me, type: "challenge_result", game: row.game, score: score, otherScore: row.fromScore, dedupeKey: `challenge:${row._id}` });
+    res.json({ challenge: challengeJson(row, me, await peopleById([row.fromId, row.toId])) });
+  } catch {
+    res.status(500).json({ error: "Could not save the result." });
+  }
+});
 
 /** Top ten: today's daily-challenge scores, or each player's best ever. Open to guests. */
 router.get("/:game/leaderboard", optionalAuth, async (req, res) => {

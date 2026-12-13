@@ -57,3 +57,5 @@ export const commentsReadLimiter = limiter(15 * MINUTE, 600, "Too many requests.
 
 /** A round takes at least a minute to play, so this is generous; it only stops scripted score posting. */
 export const gameScoreLimiter = limiter(15 * MINUTE, 60, "Too many scores. Slow down a little.");
+
+export const challengeLimiter = limiter(60 * MINUTE, 30, "Too many challenges. Try again later.");
