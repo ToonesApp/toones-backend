@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { isMongoConnected } from "../db/connect.js";
 import { plainLook, type Look } from "../lib/look.js";
 import { levelFromXp } from "../lib/xp.js";
+import { notify } from "../lib/notify.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { FollowModel } from "../models/Follow.js";
 import { UserModel } from "../models/User.js";
@@ -170,6 +171,7 @@ router.post("/:username", requireAuth, async (req, res) => {
       { $setOnInsert: { followerId: me, followingId: target._id } },
       { upsert: true }
     );
+    notify({ userId: target._id, actorId: me, type: "follow", dedupeKey: `follow:${me}` });
 
     res.status(200).json({ person: publicPerson(target, await relations(me, [target._id])) });
   } catch {

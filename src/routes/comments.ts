@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 
 import { isMongoConnected } from "../db/connect.js";
 import { plainLook } from "../lib/look.js";
+import { notify } from "../lib/notify.js";
 import { commentLimiter, commentsReadLimiter } from "../middleware/rateLimit.js";
 import { optionalAuth, requireAuth } from "../middleware/requireAuth.js";
 import { CommentModel, MAX_COMMENT_LENGTH } from "../models/Comment.js";
@@ -151,6 +152,7 @@ router.post("/:id/comments", commentLimiter, requireAuth, async (req, res) => {
     const me = req.auth?.userId as string;
     const created = await CommentModel.create({ soundId: parsed.soundId, userId: new mongoose.Types.ObjectId(me), text });
     const updated = await SoundModel.findByIdAndUpdate(parsed.soundId, { $inc: { commentCount: 1 } }, { new: true, projection: "commentCount" }).lean();
+    notify({ userId: sound.userId, actorId: me, type: "comment", soundId: parsed.soundId, text: text.slice(0, 120), dedupeKey: `comment:${created._id}` });
     const [comment] = await publicComments([created.toObject() as unknown as CommentLean], me, sound.userId.toString());
 
     res.status(201).json({ comment, commentCount: updated?.commentCount ?? (sound.commentCount ?? 0) + 1 });

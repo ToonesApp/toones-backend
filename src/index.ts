@@ -12,6 +12,7 @@ import friendsRouter from "./routes/friends.js";
 import gamesRouter from "./routes/games.js";
 import passwordResetRouter from "./routes/passwordReset.js";
 import healthRouter from "./routes/health.js";
+import notificationsRouter from "./routes/notifications.js";
 import soundsRouter from "./routes/sounds.js";
 import usersRouter from "./routes/users.js";
 
@@ -36,6 +37,7 @@ app.use("/auth", emailVerificationRouter);
 app.use("/friends", friendsRouter);
 app.use("/games", gamesRouter);
 app.use("/health", healthRouter);
+app.use("/notifications", notificationsRouter);
 app.use("/sounds", soundsRouter);
 app.use("/sounds", commentsRouter);
 app.use("/users", usersRouter);
