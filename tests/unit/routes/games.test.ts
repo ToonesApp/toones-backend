@@ -10,7 +10,7 @@ vi.mock("../../../src/config/env.js", () => ({ env: { jwtSecret: "test-secret" }
 vi.mock("../../../src/db/connect.js", () => ({ isMongoConnected: () => true }));
 vi.mock("../../../src/models/GameScore.js", async (original) => ({
   ...(await original<object>()),
-  GameScoreModel: { create: vi.fn(), aggregate: vi.fn(), countDocuments: vi.fn() }
+  GameScoreModel: { create: vi.fn(), aggregate: vi.fn(), countDocuments: vi.fn(), distinct: vi.fn() }
 }));
 vi.mock("../../../src/models/User.js", () => ({ UserModel: { find: vi.fn(), findById: vi.fn(), findByIdAndUpdate: vi.fn() } }));
 vi.mock("../../../src/models/Follow.js", () => ({ FollowModel: { find: vi.fn() } }));
@@ -18,7 +18,7 @@ vi.mock("../../../src/models/Follow.js", () => ({ FollowModel: { find: vi.fn() }
 const { GameScoreModel } = await import("../../../src/models/GameScore.js");
 const { UserModel } = await import("../../../src/models/User.js");
 const { FollowModel } = await import("../../../src/models/Follow.js");
-const { default: gamesRouter, utcDay } = await import("../../../src/routes/games.js");
+const { default: gamesRouter, utcDay, streakFrom } = await import("../../../src/routes/games.js");
 
 const scores = vi.mocked(GameScoreModel);
 const users = vi.mocked(UserModel);
@@ -75,7 +75,7 @@ describe("POST /games/:game/scores", () => {
     const res = await call("POST", "/animal/scores", { score: 8, mode: "choice", daily: true });
 
     expect(res.status).toBe(201);
-    expect(res.body).toEqual({ saved: true, best: { today: 8, allTime: 8 }, gained: 15, xp: 115, level: 2 });
+    expect(res.body).toMatchObject({ saved: true, best: { today: 8, allTime: 8 }, gained: 15, xp: 115, level: 2 });
     expect(scores.create).toHaveBeenCalledWith(expect.objectContaining({ userId: userId.toString(), game: "animal", score: 8, daily: true, day: utcDay() }));
   });
 
@@ -86,7 +86,7 @@ describe("POST /games/:game/scores", () => {
     const res = await call("POST", "/animal/scores", { score: 3, mode: "choice", daily: true });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ saved: false, best: { today: 9, allTime: 9 }, gained: 0, xp: 100, level: 2 });
+    expect(res.body).toMatchObject({ saved: false, best: { today: 9, allTime: 9 }, gained: 0, xp: 100, level: 2 });
     expect(users.findByIdAndUpdate).not.toHaveBeenCalled();
   });
 
@@ -112,11 +112,28 @@ describe("GET /games/bests", () => {
     scores.aggregate.mockResolvedValue([{ _id: "language", allTime: 7, today: null }]);
     const res = await call("GET", "/bests");
 
+    expect(res.body.streak).toBe(0);
     expect(res.body.bests).toEqual({
       language: { today: null, allTime: 7 },
       instrument: { today: null, allTime: null },
       animal: { today: null, allTime: null }
     });
+  });
+});
+
+describe("streakFrom", () => {
+  it("counts consecutive days ending today", () => {
+    expect(streakFrom(["2026-12-13", "2026-12-12", "2026-12-11"], "2026-12-13")).toBe(3);
+  });
+
+  it("keeps the streak alive until the day is over", () => {
+    expect(streakFrom(["2026-12-12", "2026-12-11"], "2026-12-13")).toBe(2);
+  });
+
+  it("breaks on a missed day and is zero with no plays", () => {
+    expect(streakFrom(["2026-12-13", "2026-12-11"], "2026-12-13")).toBe(1);
+    expect(streakFrom(["2026-12-10"], "2026-12-13")).toBe(0);
+    expect(streakFrom([], "2026-12-13")).toBe(0);
   });
 });
 

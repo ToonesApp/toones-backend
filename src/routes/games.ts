@@ -55,14 +55,41 @@ async function bestsFor(userId: string, game?: GameId): Promise<Record<string, B
   return bests;
 }
 
-/** Your best score today and ever for every game. */
+/** Days in a row, ending today or yesterday, on which the player finished a run. Today not played yet does not break it. */
+export function streakFrom(days: string[], today = utcDay()): number {
+  const played = new Set(days);
+  const dayMs = 24 * 60 * 60 * 1000;
+  let cursor = new Date(`${today}T00:00:00Z`).getTime();
+
+  if (!played.has(today)) {
+    cursor -= dayMs;
+  }
+
+  let streak = 0;
+
+  while (played.has(utcDay(new Date(cursor)))) {
+    streak += 1;
+    cursor -= dayMs;
+  }
+
+  return streak;
+}
+
+async function streakFor(userId: string): Promise<number> {
+  const days = await GameScoreModel.distinct("day", { userId });
+  return streakFrom(days);
+}
+
+/** Your best score today and ever for every game, plus your play streak. */
 router.get("/bests", requireAuth, async (req, res) => {
   if (!ensureMongo(res)) {
     return;
   }
 
   try {
-    res.json({ bests: await bestsFor(req.auth!.userId) });
+    const [bests, streak] = await Promise.all([bestsFor(req.auth!.userId), streakFor(req.auth!.userId)]);
+
+    res.json({ bests, streak });
   } catch {
     res.status(500).json({ error: "Could not load your scores." });
   }
@@ -119,7 +146,7 @@ router.post("/:game/scores", gameScoreLimiter, requireAuth, async (req, res) => 
     const user = gained ? await UserModel.findByIdAndUpdate(userId, { $inc: { xp: gained } }, { new: true }) : await UserModel.findById(userId, "xp");
     const xp = user?.xp ?? 0;
 
-    res.status(saved ? 201 : 200).json({ saved, best: (await bestsFor(userId, game))[game], gained, xp, level: levelFromXp(xp) });
+    res.status(saved ? 201 : 200).json({ saved, best: (await bestsFor(userId, game))[game], gained, xp, level: levelFromXp(xp), streak: await streakFor(userId) });
   } catch {
     res.status(500).json({ error: "Could not save your score." });
   }
