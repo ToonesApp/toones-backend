@@ -1,0 +1,169 @@
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+
+import express from "express";
+import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../../src/config/env.js", () => ({ env: { jwtSecret: "test-secret" } }));
+vi.mock("../../../src/db/connect.js", () => ({ isMongoConnected: () => true }));
+vi.mock("../../../src/models/GameScore.js", async (original) => ({
+  ...(await original<object>()),
+  GameScoreModel: { create: vi.fn(), aggregate: vi.fn(), countDocuments: vi.fn() }
+}));
+vi.mock("../../../src/models/User.js", () => ({ UserModel: { find: vi.fn(), findById: vi.fn(), findByIdAndUpdate: vi.fn() } }));
+vi.mock("../../../src/models/Follow.js", () => ({ FollowModel: { find: vi.fn() } }));
+
+const { GameScoreModel } = await import("../../../src/models/GameScore.js");
+const { UserModel } = await import("../../../src/models/User.js");
+const { FollowModel } = await import("../../../src/models/Follow.js");
+const { default: gamesRouter, utcDay } = await import("../../../src/routes/games.js");
+
+const scores = vi.mocked(GameScoreModel);
+const users = vi.mocked(UserModel);
+const follows = vi.mocked(FollowModel);
+
+const { ObjectId } = mongoose.Types;
+const userId = new ObjectId();
+const token = jwt.sign({}, "test-secret", { subject: userId.toString() });
+
+let server: Server;
+let baseUrl: string;
+
+async function call(method: string, path: string, body?: unknown, auth = true) {
+  const res = await fetch(`${baseUrl}/games${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...(auth ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+}
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/games", gamesRouter);
+  server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("POST /games/:game/scores", () => {
+  it("needs a signed-in player", async () => {
+    expect((await call("POST", "/animal/scores", { score: 5, mode: "choice" }, false)).status).toBe(401);
+  });
+
+  it("rejects an unknown game, mode or score", async () => {
+    expect((await call("POST", "/chess/scores", { score: 5, mode: "choice" })).status).toBe(404);
+    expect((await call("POST", "/animal/scores", { score: 5, mode: "hard" })).status).toBe(400);
+    expect((await call("POST", "/animal/scores", { score: -1, mode: "choice" })).status).toBe(400);
+    expect((await call("POST", "/animal/scores", { score: 1.5, mode: "choice" })).status).toBe(400);
+    expect((await call("POST", "/animal/scores", { score: 1e9, mode: "choice" })).status).toBe(400);
+    expect(scores.create).not.toHaveBeenCalled();
+  });
+
+  it("saves a run for the player in the token and returns their bests", async () => {
+    scores.aggregate.mockResolvedValue([{ _id: "animal", allTime: 8, today: 8 }]);
+    users.findByIdAndUpdate.mockResolvedValue({ xp: 115 } as never);
+    const res = await call("POST", "/animal/scores", { score: 8, mode: "choice", daily: true });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ saved: true, best: { today: 8, allTime: 8 }, gained: 15, xp: 115, level: 2 });
+    expect(scores.create).toHaveBeenCalledWith(expect.objectContaining({ userId: userId.toString(), game: "animal", score: 8, daily: true, day: utcDay() }));
+  });
+
+  it("keeps the earlier score when today's daily challenge was already played", async () => {
+    scores.create.mockRejectedValue(Object.assign(new Error("duplicate"), { code: 11000 }));
+    scores.aggregate.mockResolvedValue([{ _id: "animal", allTime: 9, today: 9 }]);
+    users.findById.mockResolvedValue({ xp: 100 } as never);
+    const res = await call("POST", "/animal/scores", { score: 3, mode: "choice", daily: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ saved: false, best: { today: 9, allTime: 9 }, gained: 0, xp: 100, level: 2 });
+    expect(users.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("gives practice runs a little XP, but only the first few each day", async () => {
+    scores.aggregate.mockResolvedValue([]);
+    users.findByIdAndUpdate.mockResolvedValue({ xp: 5 } as never);
+    users.findById.mockResolvedValue({ xp: 40 } as never);
+
+    scores.countDocuments.mockResolvedValue(4);
+    expect((await call("POST", "/animal/scores", { score: 2, mode: "choice" })).body.gained).toBe(5);
+
+    scores.countDocuments.mockResolvedValue(5);
+    expect((await call("POST", "/animal/scores", { score: 2, mode: "choice" })).body.gained).toBe(0);
+  });
+});
+
+describe("GET /games/bests", () => {
+  it("needs a signed-in player", async () => {
+    expect((await call("GET", "/bests", undefined, false)).status).toBe(401);
+  });
+
+  it("returns every game, with nulls for games not played", async () => {
+    scores.aggregate.mockResolvedValue([{ _id: "language", allTime: 7, today: null }]);
+    const res = await call("GET", "/bests");
+
+    expect(res.body.bests).toEqual({
+      language: { today: null, allTime: 7 },
+      instrument: { today: null, allTime: null },
+      animal: { today: null, allTime: null }
+    });
+  });
+});
+
+describe("GET /games/:game/leaderboard", () => {
+  it("is open to guests and marks the caller's own row", async () => {
+    const other = new ObjectId();
+    scores.aggregate.mockResolvedValue([
+      { _id: userId, score: 9 },
+      { _id: other, score: 6 }
+    ]);
+    users.find.mockReturnValue({
+      lean: async () => [
+        { _id: userId, username: "me", displayName: "Me" },
+        { _id: other, username: "them", displayName: "Them" }
+      ]
+    } as never);
+
+    const guest = await call("GET", "/animal/leaderboard?scope=daily", undefined, false);
+    expect(guest.status).toBe(200);
+    expect(guest.body.entries.map((e: any) => e.isMe)).toEqual([false, false]);
+
+    const signedIn = await call("GET", "/animal/leaderboard?scope=all");
+    expect(signedIn.body.scope).toBe("all");
+    expect(signedIn.body.entries).toMatchObject([
+      { username: "me", score: 9, isMe: true },
+      { username: "them", score: 6, isMe: false }
+    ]);
+  });
+
+  it("limits the board to you and the people you follow when asked", async () => {
+    const friend = new ObjectId();
+    follows.find.mockReturnValue({ lean: async () => [{ followingId: friend }] } as never);
+    scores.aggregate.mockResolvedValue([]);
+    users.find.mockReturnValue({ lean: async () => [] } as never);
+
+    const res = await call("GET", "/animal/leaderboard?scope=all&audience=friends");
+    const match = (scores.aggregate.mock.calls[0][0] as any[])[0].$match;
+
+    expect(res.body.audience).toBe("friends");
+    expect(match.userId.$in.map(String)).toEqual([userId.toString(), friend.toString()]);
+  });
+
+  it("asks guests to sign in for the friends board", async () => {
+    expect((await call("GET", "/animal/leaderboard?audience=friends", undefined, false)).status).toBe(401);
+  });
+
+  it("404s for an unknown game", async () => {
+    expect((await call("GET", "/chess/leaderboard", undefined, false)).status).toBe(404);
+  });
+});
