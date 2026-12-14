@@ -4,6 +4,7 @@ import multer from "multer";
 
 import { isMongoConnected } from "../db/connect.js";
 import { MAX_AUDIO_BYTES, audioLength, deleteAudio, normalizeAudioMime, openAudio, storeAudio } from "../lib/audio.js";
+import { coarseCoordinate, coarseRadiusKm } from "../lib/location.js";
 import { plainLook, type Look } from "../lib/look.js";
 import { MAX_PHOTOS_PER_SOUND, MAX_PHOTO_BYTES, deletePhoto, openPhoto, photoLength, sniffImageMime, storePhoto } from "../lib/photo.js";
 import { removeSounds } from "../lib/removeSounds.js";
@@ -101,6 +102,7 @@ function publicSound(
   liked: boolean
 ) {
   const [lon, lat] = sound.location.coordinates;
+  const mine = req.auth?.userId === sound.userId.toString();
 
   return {
     id: sound._id.toString(),
@@ -109,8 +111,9 @@ function publicSound(
     category: sound.category,
     tags: sound.tags,
     durationSec: sound.durationSec,
-    lon,
-    lat,
+    // Only the uploader sees the exact spot; everyone else gets the neighborhood.
+    lon: mine ? lon : coarseCoordinate(lon),
+    lat: mine ? lat : coarseCoordinate(lat),
     placeName: sound.placeName ?? "",
     playCount: sound.playCount,
     likeCount: sound.likeCount ?? 0,
@@ -120,7 +123,7 @@ function publicSound(
     photos: photoUrls(req, sound),
     createdAt: sound.createdAt.toISOString(),
     author: author ?? null,
-    mine: req.auth?.userId === sound.userId.toString(),
+    mine,
     listened,
     liked
   };
@@ -305,7 +308,7 @@ router.get("/", requireAuth, async (req, res) => {
 
   if (near.length === 2 && near.every(Number.isFinite) && Number.isFinite(radiusKm) && radiusKm > 0) {
     // $geoWithin keeps the createdAt ordering, unlike $near.
-    filter.location = { $geoWithin: { $centerSphere: [near, radiusKm / 6378.1] } };
+    filter.location = { $geoWithin: { $centerSphere: [near.map(coarseCoordinate), coarseRadiusKm(radiusKm) / 6378.1] } };
   }
 
   const requested = Number(req.query.limit);

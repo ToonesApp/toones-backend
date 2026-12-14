@@ -20,6 +20,7 @@ Four people commit to the same backend. Without automated tests, one person's ch
 | Profile bio rules | |
 | Deleting a drop and deleting an account | |
 | Likes: like, unlike, counts, and the "liked by" list | |
+| Location privacy: rounded pins and nearby search | |
 
 ## How We Test
 
@@ -33,7 +34,7 @@ Four people commit to the same backend. Without automated tests, one person's ch
 
 ## Test Cases
 
-IDs: **AUTH** = login and sign-up, **RATE** = rate limits, **VAL** = request format, **GEO** = map pins, **UPL** = audio uploads, **BIO** = profile bio, **DEL** = deleting a drop, **ACC** = deleting an account, **LIKE** = likes.
+IDs: **AUTH** = login and sign-up, **RATE** = rate limits, **VAL** = request format, **GEO** = map pins, **UPL** = audio uploads, **BIO** = profile bio, **DEL** = deleting a drop, **ACC** = deleting an account, **LIKE** = likes, **LOC** = location privacy.
 
 | ID | What it checks | Expected result | Status |
 |---|---|---|---|
@@ -88,6 +89,11 @@ IDs: **AUTH** = login and sign-up, **RATE** = rate limits, **VAL** = request for
 | LIKE-09 | "Liked by" list | Newest first, with follow status; no email or XP | Pass |
 | LIKE-10 | "Liked by" list with `limit` and `before` | Pages correctly and returns the next-page cursor | Pass |
 | LIKE-11 | "Liked by" list for a missing drop, or with no login token | 404 / 401 | Pass |
+| LOC-01 | Rounding a coordinate | 3 decimal places (about 100 m), both hemispheres | Pass |
+| LOC-02 | Nearby-search radius of 2.4 km, 0.05 km, and almost 0 | Whole kilometres, never below 1 km | Pass |
+| LOC-03 | Feed shows someone else's drop | Coordinates rounded to about 100 m | Pass |
+| LOC-04 | Feed shows your own drop | Your exact coordinates | Pass |
+| LOC-05 | Nearby search with a 1-metre circle around a drop | Centre snapped to the public grid, radius raised to 1 km | Pass |
 
 ## Results
 
@@ -99,6 +105,7 @@ IDs: **AUTH** = login and sign-up, **RATE** = rate limits, **VAL** = request for
   - Run against the code before issue #11, AUTH-11 to AUTH-14 failed. AUTH-14 hung until it timed out, which confirmed the login bug was real.
   - Removing the owner check made DEL-03 fail, skipping the password check made ACC-03 fail, and deleting the user record first made ACC-02 fail.
   - Counting a repeated like made LIKE-02 fail, returning the whole user record in the "liked by" list made LIKE-09 fail, and skipping like cleanup made DEL-01 and ACC-07 fail.
+  - Run against the code before issue #42, LOC-03 and LOC-05 failed: other people's exact coordinates were returned, and a 1-metre search circle was accepted.
 
 ## Run It Yourself
 
