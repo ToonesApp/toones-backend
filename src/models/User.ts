@@ -110,5 +110,5 @@ userSchema.virtual("level").get(function () {
 type UserModelType = Model<User, object, object, UserVirtuals>;
 
 export const UserModel =
-  (models.User as UserModelType | undefined) ??
+  (models.User as unknown as UserModelType | undefined) ??
   model<User, UserModelType>("User", userSchema);

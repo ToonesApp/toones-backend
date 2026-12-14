@@ -22,8 +22,8 @@ const followSchema = new Schema<Follow>(
       ref: "User",
       required: true,
       validate: {
-        validator: function (this: Follow, value: Types.ObjectId) {
-          return !value.equals(this.followerId);
+        validator: function (this: unknown, value: Types.ObjectId) {
+          return !value.equals((this as Follow).followerId);
         },
         message: "Users cannot follow themselves."
       }
