@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { MIN_SEARCH_RADIUS_KM, coarseCoordinate, coarseRadiusKm } from "../../../src/lib/location.js";
 
 describe("coarseCoordinate", () => {
-  it("[LOC-01] should round to 3 decimal places (about 100 m), north/south and east/west alike", () => {
-    expect(coarseCoordinate(40.712776)).toBe(40.713);
-    expect(coarseCoordinate(-74.005974)).toBe(-74.006);
+  it("[LOC-01] should round to 2 decimal places (about 1 km), north/south and east/west alike", () => {
+    expect(coarseCoordinate(40.712776)).toBe(40.71);
+    expect(coarseCoordinate(-74.005974)).toBe(-74.01);
     expect(coarseCoordinate(180)).toBe(180);
     expect(coarseCoordinate(-90)).toBe(-90);
   });

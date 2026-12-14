@@ -89,9 +89,9 @@ IDs: **AUTH** = login and sign-up, **RATE** = rate limits, **VAL** = request for
 | LIKE-09 | "Liked by" list | Newest first, with follow status; no email or XP | Pass |
 | LIKE-10 | "Liked by" list with `limit` and `before` | Pages correctly and returns the next-page cursor | Pass |
 | LIKE-11 | "Liked by" list for a missing drop, or with no login token | 404 / 401 | Pass |
-| LOC-01 | Rounding a coordinate | 3 decimal places (about 100 m), both hemispheres | Pass |
+| LOC-01 | Rounding a coordinate | 2 decimal places (about 1 km), both hemispheres | Pass |
 | LOC-02 | Nearby-search radius of 2.4 km, 0.05 km, and almost 0 | Whole kilometres, never below 1 km | Pass |
-| LOC-03 | Feed shows someone else's drop | Coordinates rounded to about 100 m | Pass |
+| LOC-03 | Feed shows someone else's drop | Coordinates rounded to about 1 km | Pass |
 | LOC-04 | Feed shows your own drop | Your exact coordinates | Pass |
 | LOC-05 | Nearby search with a 1-metre circle around a drop | Centre snapped to the public grid, radius raised to 1 km | Pass |
 

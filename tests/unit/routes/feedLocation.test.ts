@@ -75,12 +75,12 @@ beforeEach(() => {
 });
 
 describe("GET /sounds locations", () => {
-  it("[LOC-03] should round other people's Toones to about 100 m", async () => {
+  it("[LOC-03] should round other people's Toones to about 1 km", async () => {
     const { status, body } = await feed();
 
     expect(status).toBe(200);
     const other = body.sounds.find((s: any) => s.id === theirs._id.toString());
-    expect([other.lon, other.lat]).toEqual([-74.006, 40.713]);
+    expect([other.lon, other.lat]).toEqual([-74.01, 40.71]);
   });
 
   it("[LOC-04] should show the uploader their own Toone's exact spot", async () => {
@@ -95,7 +95,7 @@ describe("GET /sounds locations", () => {
     await feed("?near=-74.005974,40.712776&radiusKm=0.001");
 
     const [center, radians] = feedFilter.location.$geoWithin.$centerSphere;
-    expect(center).toEqual([-74.006, 40.713]);
+    expect(center).toEqual([-74.01, 40.71]);
     expect(radians).toBeCloseTo(1 / 6378.1);
   });
 });

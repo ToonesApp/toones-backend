@@ -1,8 +1,8 @@
 /**
- * Three decimal places is about 111 m north-south (less east-west away from the equator):
- * close enough to show the neighborhood, too coarse to pick out a single house.
+ * Two decimal places is about 1.1 km north-south (less east-west away from the equator):
+ * close enough to show the area, too coarse to pick out a street or a house.
  */
-export const PUBLIC_COORDINATE_DECIMALS = 3;
+export const PUBLIC_COORDINATE_DECIMALS = 2;
 
 /** Nearby searches can't be narrower than this, so a shrinking circle can't pinpoint a Toone. */
 export const MIN_SEARCH_RADIUS_KM = 1;
