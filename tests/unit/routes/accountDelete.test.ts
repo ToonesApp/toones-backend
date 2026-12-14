@@ -18,6 +18,9 @@ vi.mock("../../../src/models/Comment.js", () => ({ CommentModel: { aggregate: vi
 vi.mock("../../../src/models/Listen.js", () => ({ ListenModel: { deleteMany: vi.fn() } }));
 vi.mock("../../../src/models/Like.js", () => ({ LikeModel: { find: vi.fn(), deleteMany: vi.fn() } }));
 vi.mock("../../../src/models/Follow.js", () => ({ FollowModel: { deleteMany: vi.fn() } }));
+vi.mock("../../../src/models/GameScore.js", () => ({ GameScoreModel: { deleteMany: vi.fn() } }));
+vi.mock("../../../src/models/GameChallenge.js", () => ({ GameChallengeModel: { deleteMany: vi.fn() } }));
+vi.mock("../../../src/models/Notification.js", () => ({ NotificationModel: { deleteMany: vi.fn() } }));
 vi.mock("../../../src/models/PasswordReset.js", () => ({ PasswordResetModel: { deleteMany: vi.fn() } }));
 vi.mock("../../../src/models/EmailVerification.js", () => ({ EmailVerificationModel: { deleteMany: vi.fn() } }));
 vi.mock("../../../src/lib/removeSounds.js", () => ({ removeSounds: vi.fn() }));
@@ -27,6 +30,9 @@ const { SoundModel } = await import("../../../src/models/Sound.js");
 const { ListenModel } = await import("../../../src/models/Listen.js");
 const { LikeModel } = await import("../../../src/models/Like.js");
 const { FollowModel } = await import("../../../src/models/Follow.js");
+const { GameScoreModel } = await import("../../../src/models/GameScore.js");
+const { GameChallengeModel } = await import("../../../src/models/GameChallenge.js");
+const { NotificationModel } = await import("../../../src/models/Notification.js");
 const { CommentModel } = await import("../../../src/models/Comment.js");
 const { PasswordResetModel } = await import("../../../src/models/PasswordReset.js");
 const { EmailVerificationModel } = await import("../../../src/models/EmailVerification.js");
@@ -100,6 +106,9 @@ describe("DELETE /auth/me", () => {
     expect(removeSounds).toHaveBeenCalledWith(userSounds);
     expect(listens.deleteMany).toHaveBeenCalledWith({ userId });
     expect(follows.deleteMany).toHaveBeenCalledWith({ $or: [{ followerId: userId }, { followingId: userId }] });
+    expect(GameScoreModel.deleteMany).toHaveBeenCalledWith({ userId });
+    expect(GameChallengeModel.deleteMany).toHaveBeenCalledWith({ $or: [{ fromId: userId }, { toId: userId }] });
+    expect(NotificationModel.deleteMany).toHaveBeenCalledWith({ $or: [{ userId }, { actorId: userId }] });
     expect(users.deleteOne).toHaveBeenCalledWith({ _id: userId });
   });
 

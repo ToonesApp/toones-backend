@@ -16,9 +16,12 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { CommentModel } from "../models/Comment.js";
 import { EmailVerificationModel } from "../models/EmailVerification.js";
 import { FollowModel } from "../models/Follow.js";
+import { GameChallengeModel } from "../models/GameChallenge.js";
+import { GameScoreModel } from "../models/GameScore.js";
 import { PasswordResetModel } from "../models/PasswordReset.js";
 import { LikeModel } from "../models/Like.js";
 import { ListenModel } from "../models/Listen.js";
+import { NotificationModel } from "../models/Notification.js";
 import { SoundModel } from "../models/Sound.js";
 import { UserModel, type UserDocument } from "../models/User.js";
 
@@ -441,7 +444,7 @@ router.put("/me/look", requireAuth, async (req, res) => {
 
 /**
  * Permanently deletes the signed-in user with their drops (and those drops' files, listens and likes),
- * their listens and likes on other drops, and their friend links. Password accounts must confirm with
+ * their listens and likes on other drops, their friend links, game scores and challenges, and notifications. Password accounts must confirm with
  * their current password; Google-only accounts have none, so the session is enough.
  * Listeners keep the XP they earned from the deleted drops.
  */
@@ -507,6 +510,10 @@ router.delete("/me", deleteAccountLimiter, requireAuth, async (req, res) => {
 
     await CommentModel.deleteMany({ userId: user._id });
     await FollowModel.deleteMany({ $or: [{ followerId: user._id }, { followingId: user._id }] });
+    // Game scores, challenges (sent or received) and notifications (theirs, or about them) go too.
+    await GameScoreModel.deleteMany({ userId: user._id });
+    await GameChallengeModel.deleteMany({ $or: [{ fromId: user._id }, { toId: user._id }] });
+    await NotificationModel.deleteMany({ $or: [{ userId: user._id }, { actorId: user._id }] });
     // Outstanding reset / verification links die with the account.
     await PasswordResetModel.deleteMany({ userId: user._id });
     await EmailVerificationModel.deleteMany({ userId: user._id });
