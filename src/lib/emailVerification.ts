@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
+import type { Types } from "mongoose";
+
 import { env } from "../config/env.js";
 import { EmailVerificationModel } from "../models/EmailVerification.js";
 import { sendEmail, verificationEmail } from "./mailer.js";
@@ -10,7 +12,7 @@ const RESEND_COOLDOWN_MS = 60 * 1000;
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-type Recipient = { _id: unknown; email: string; displayName: string };
+type Recipient = { _id: Types.ObjectId; email: string; displayName: string };
 
 /**
  * Emails a one-time "confirm your address" link. Resolves to false when skipped by the cooldown.

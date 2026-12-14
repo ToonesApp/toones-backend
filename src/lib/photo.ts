@@ -41,7 +41,7 @@ export async function storePhoto(
   filename: string,
   contentType: string
 ): Promise<mongoose.Types.ObjectId> {
-  const upload = bucket().openUploadStream(filename, { contentType });
+  const upload = bucket().openUploadStream(filename, { metadata: { contentType } });
   await pipeline(Readable.from(data), upload);
   return upload.id as mongoose.Types.ObjectId;
 }
